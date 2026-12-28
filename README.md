@@ -1,15 +1,11 @@
 # NVIDIA App AdBlocker
 
-
+<img width="411" height="333" alt="Screenshot 2026-12-28 215150" src="https://github.com/user-attachments/assets/b58891b5-14cd-46ea-9c30-408783b25013" />
 
 A standalone PowerShell 7 WPF GUI tool for Windows that applies modular, marker-based CSS and JavaScript tweaks to the local NVIDIA App web assets (`styles*.css` and `main*.js`) to hide promotions, account/sign-in UI, or the sidebar Redeem tab independently—without leaving behind conflicting patches.
 
 
-
 ## Usage
-
-
-
 1. Download both `NvidiaAppAdBlocker.cmd` and `NvidiaAppAdBlocker.ps1` and place them together in the **same folder** (any location works, e.g., `Downloads` or `Desktop`).
 
 2. Run `NvidiaAppAdBlocker.cmd` (it verifies that `NvidiaAppAdBlocker.ps1` is next to it and launches PowerShell 7).
@@ -19,9 +15,6 @@ A standalone PowerShell 7 WPF GUI tool for Windows that applies modular, marker-
 
 
 ## Features
-
-
-
 - **Independent UI Toggles**
 
   - **Hide Promotions (`/* NVTR-UI-PROMO */`):** Hides `nv-hig-marquee` banners while preserving a fallback banner layout inside `nv-app-driver` and keeping Redeem cards intact.
@@ -41,9 +34,6 @@ A standalone PowerShell 7 WPF GUI tool for Windows that applies modular, marker-
 
 
 ## Requirements
-
-
-
 - Windows with **PowerShell 7 (`pwsh`)** and WPF assemblies (`PresentationFramework`, `PresentationCore`, `WindowsBase`).
 
 - Administrator rights (prompted via UAC if not already elevated).
@@ -53,9 +43,6 @@ A standalone PowerShell 7 WPF GUI tool for Windows that applies modular, marker-
 
 
 ## Notes & Caveats
-
-
-
 - Close running NVIDIA App / container processes before patching or testing for clean results.
 
 - Modifying files under `Program Files` can be overwritten by NVIDIA App updates; re-run `Inspect Status` and reapply if hashes change.
