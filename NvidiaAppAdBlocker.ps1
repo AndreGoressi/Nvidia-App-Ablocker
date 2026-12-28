@@ -166,7 +166,7 @@ function Write-Utf8NoBom([string]$Path, [string]$Content) {
                 <CheckBox x:Name="ChkPromo" Content="Hide Promotions (Banner &amp; Marquee, keeps Redeem cards)"/>
                 <CheckBox x:Name="ChkSignIn" Content="Hide Sign In (Account / User area at top right)"/>
                 <CheckBox x:Name="ChkRedeem" Content="Hide Redeem Tab (Redeem entry in sidebar only)"/>
-                <CheckBox x:Name="ChkRound" Content="Round Decimals in main*.js (NVTR-ROUND)"/>
+                <CheckBox x:Name="ChkRound" Content="Fix GPU Power Wattage Decimals (System → Performance)"/>
             </StackPanel>
         </Border>
 
