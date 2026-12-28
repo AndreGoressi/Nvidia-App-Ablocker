@@ -163,9 +163,9 @@ function Write-Utf8NoBom([string]$Path, [string]$Content) {
 
         <Border Grid.Row="1" Background="#1E1E1E" BorderBrush="#333333" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
             <StackPanel>
-                <CheckBox x:Name="ChkPromo" Content="Hide Promotions (Banner &amp; Marquee, keeps Redeem cards)"/>
+                <CheckBox x:Name="ChkPromo" Content="Hide Promotions (Banner &amp; Marquee, keeps Redeem Tab)"/>
                 <CheckBox x:Name="ChkSignIn" Content="Hide Sign In (Account / User area at top right)"/>
-                <CheckBox x:Name="ChkRedeem" Content="Hide Redeem Tab (Redeem entry in sidebar only)"/>
+                <CheckBox x:Name="ChkRedeem" Content="Hide Redeem Tab (Redeem entry in sidebar)"/>
                 <CheckBox x:Name="ChkRound" Content="Fix GPU Power Wattage Decimals (System → Performance)"/>
             </StackPanel>
         </Border>
