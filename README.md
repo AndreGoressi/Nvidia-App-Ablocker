@@ -1,7 +1,6 @@
 # NVIDIA App AdBlocker
 
-<img width="411" height="333" alt="Screenshot 2026-12-28 215659" src="https://github.com/user-attachments/assets/8de4d4e2-d2be-48ed-9f8b-728f703be672" />
-
+<img width="411" height="333" alt="Screenshot 2026-12-28 220112" src="https://github.com/user-attachments/assets/e8847d87-382a-4513-9b2c-4c5e4ee9af76" />
 
 A standalone PowerShell 7 WPF GUI tool for Windows that applies modular, marker-based CSS and JavaScript tweaks to the local NVIDIA App web assets (`styles*.css` and `main*.js`) to hide promotions, account/sign-in UI, or the sidebar Redeem tab independently—without leaving behind conflicting patches.
 
