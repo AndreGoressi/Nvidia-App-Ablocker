@@ -84,7 +84,7 @@ $RoundScript = @'
 
 # Cosmetic only: not an NVIDIA certification, G-SYNC itself is unchanged.
 # Renders badge_G-Sync.svg as a viewport-positioned overlay tracked via getBoundingClientRect()
-# so Angular/HIG SVG rebuilds during maximize/resize never remove or mis-scale it.
+# with translate3d() so Angular/HIG SVG rebuilds during maximize/resize never remove or mis-scale it.
 $GsyncScript = @'
 ;(() => {
   let an = false, rafId = 0, svgMarkup = null, loadingSvg = false;
@@ -143,7 +143,7 @@ $GsyncScript = @'
     if (!el) {
       el = document.createElement('div');
       el.id = 'gsync-deko-overlay';
-      el.style.cssText = 'position:fixed;pointer-events:none;z-index:50;display:none;line-height:0;';
+      el.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:50;display:none;line-height:0;will-change:transform;';
       document.body.appendChild(el);
     }
     return el;
@@ -159,6 +159,21 @@ $GsyncScript = @'
     if (!canvas) return null;
     const target = canvas.querySelector('.display-group') || canvas.querySelector('svg') || canvas;
     return { canvas, target };
+  };
+
+  const getScrollClipRect = el => {
+    let left = 0, top = 0, right = window.innerWidth, bottom = window.innerHeight;
+    for (let cur = el?.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+      const cs = getComputedStyle(cur);
+      const clipsY = cs.overflowY === 'auto' || cs.overflowY === 'scroll' || cs.overflowY === 'clip';
+      const clipsX = cs.overflowX === 'auto' || cs.overflowX === 'scroll' || cs.overflowX === 'clip';
+      if (clipsX || clipsY) {
+        const r = cur.getBoundingClientRect();
+        if (clipsX) { left = Math.max(left, r.left); right = Math.min(right, r.right); }
+        if (clipsY) { top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom); }
+      }
+    }
+    return { left, top, right, bottom };
   };
 
   const bindResizeObserver = el => {
@@ -193,7 +208,12 @@ $GsyncScript = @'
     }
 
     const rect = target.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 10) {
+    const clip = getScrollClipRect(canvas);
+    if (
+      rect.width < 10 || rect.height < 10 ||
+      rect.bottom <= clip.top || rect.top >= clip.bottom ||
+      rect.right <= clip.left || rect.left >= clip.right
+    ) {
       hideOverlay();
       return;
     }
@@ -233,25 +253,22 @@ $GsyncScript = @'
     const padX = Math.round(rect.width * 0.035);
     const padY = Math.round(rect.height * 0.055);
 
-    overlay.style.left = `${Math.round(rect.left + padX)}px`;
-    overlay.style.top = `${Math.round(rect.top + padY)}px`;
     overlay.style.width = `${targetW}px`;
     overlay.style.height = `${targetH}px`;
+    overlay.style.transform = `translate3d(${Math.round(rect.left + padX)}px, ${Math.round(rect.top + padY)}px, 0)`;
     overlay.style.display = 'block';
   };
 
   const planen = () => {
-    if (rafId) cancelAnimationFrame(rafId);
-    rafId = requestAnimationFrame(() => {
-      rafId = requestAnimationFrame(malen);
-    });
+    if (rafId) return;
+    rafId = requestAnimationFrame(malen);
   };
 
   new MutationObserver(planen).observe(document.documentElement,
     { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
   window.matchMedia?.('(prefers-color-scheme: light)').addEventListener?.('change', planen);
-  window.addEventListener('resize', planen);
-  window.addEventListener('scroll', planen, true);
+  window.addEventListener('resize', planen, { passive: true });
+  document.addEventListener('scroll', planen, { capture: true, passive: true });
   planen();
 })();
 '@
