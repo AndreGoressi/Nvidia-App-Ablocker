@@ -1,8 +1,9 @@
 # NvAppTweaker
-<img width="411" height="363" alt="Screenshot 2026-12-29 030953" src="https://github.com/user-attachments/assets/4ea6547e-094b-4e24-9259-bc823bd47e41" />
 <img width="100" height="100" alt="89e0bdf0-4962-4d14-b92d-0d32b40a09ec" src="https://github.com/user-attachments/assets/aa3d7081-5ddc-4c2f-b1a9-a484568d3235" />
 
 A standalone Windows tool (currently packaged as an `.exe` built from a PowerShell 7 WPF GUI script) that applies modular, marker-based CSS and JavaScript tweaks to local NVIDIA App web assets (`styles*.css` and `main*.js`)—covering UI cleanup as well as display and telemetry fixes.
+
+<img width="411" height="363" alt="Screenshot 2026-12-29 030953" src="https://github.com/user-attachments/assets/4ea6547e-094b-4e24-9259-bc823bd47e41" />
 
 ## Releases & Usage
 ### Option A: Standalone `.exe` (Releases)
