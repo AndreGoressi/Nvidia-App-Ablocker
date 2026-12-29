@@ -23,11 +23,12 @@ $AppWwwDir   = "C:\Program Files\NVIDIA Corporation\NVIDIA App\www"
 $BackupRoot  = Join-Path $env:LOCALAPPDATA "NvAppTweaker\backups"
 New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null
 
-$PromoMarker  = "/* NVTR-UI-PROMO */"
-$SignInMarker = "/* NVTR-UI-SIGNIN */"
-$RedeemMarker = "/* NVTR-UI-REDEEM */"
-$RoundMarker  = "/* NVTR-ROUND */"
-$GsyncMarker  = "/* NVTR-GSYNC */"
+$PromoMarker      = "/* NVTR-UI-PROMO */"
+$SignInMarker     = "/* NVTR-UI-SIGNIN */"
+$RedeemMarker     = "/* NVTR-UI-REDEEM */"
+$RedeemLiteMarker = "/* NVTR-UI-REDEEM-LITE */"
+$RoundMarker      = "/* NVTR-ROUND */"
+$GsyncMarker      = "/* NVTR-GSYNC */"
 
 $PromoRules = @'
 nv-hig-marquee { display: none !important; }
@@ -53,6 +54,18 @@ nv-hig-sidebar .page-nav-layout > .hig-sidebar-item:has(svg use[*|href="#rewards
 }
 '@
 
+# Lite mode: keeps the Redeem sidebar item and coupon input, hides available reward/promo cards
+$RedeemLiteRules = @'
+nv-app-redeem .rewards-grid,
+nv-app-redeem .reward-cards,
+nv-app-redeem .available-rewards,
+nv-app-redeem nv-hig-card,
+nv-app-rewards .rewards-grid,
+nv-app-rewards nv-hig-card {
+  display: none !important;
+}
+'@
+
 $RoundScript = @'
 ;(() => {
   const re = /\d+\.\d{5,}/g;
@@ -70,10 +83,13 @@ $RoundScript = @'
 '@
 
 # Cosmetic only: not an NVIDIA certification, G-SYNC itself is unchanged.
-# Loads badge_G-Sync.svg inline so the NVIDIA green mark stays intact and text adapts to light/dark.
+# Renders badge_G-Sync.svg as a viewport-positioned overlay tracked via getBoundingClientRect()
+# so Angular/HIG SVG rebuilds during maximize/resize never remove or mis-scale it.
 $GsyncScript = @'
 ;(() => {
-  let an = false, geplant = false, svgPaths = null, loadingSvg = false;
+  let an = false, rafId = 0, svgMarkup = null, loadingSvg = false;
+  let observedTarget = null, resizeObserver = null;
+
   const parseRgb = str => {
     const m = str && str.match(/rgba?\(([^)]+)\)/i);
     if (!m) return null;
@@ -82,6 +98,7 @@ $GsyncScript = @'
     const a = p.length >= 4 && !Number.isNaN(p[3]) ? p[3] : 1;
     return { r: p[0], g: p[1], b: p[2], a };
   };
+
   const istDunkel = el => {
     for (let cur = el; cur; cur = cur.parentElement) {
       const c = parseRgb(getComputedStyle(cur).backgroundColor);
@@ -95,8 +112,9 @@ $GsyncScript = @'
     if (themeAttr.includes('dark')) return true;
     return !(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
   };
-  const ensureSvgPaths = () => {
-    if (svgPaths || loadingSvg) return;
+
+  const ensureSvg = () => {
+    if (svgMarkup || loadingSvg) return;
     loadingSvg = true;
     fetch('assets/img/badge_G-Sync.svg')
       .then(r => r.ok ? r.text() : Promise.reject())
@@ -106,7 +124,7 @@ $GsyncScript = @'
         const paths = [...doc.querySelectorAll('path')];
         if (!svg || !paths.length) return;
         const vb = (svg.getAttribute('viewBox') || '0 0 50 19').split(/[\s,]+/).map(Number);
-        svgPaths = {
+        svgMarkup = {
           w: vb[2] || 50,
           h: vb[3] || 19,
           items: paths.map((p, i) => ({
@@ -119,66 +137,121 @@ $GsyncScript = @'
       .catch(() => {})
       .finally(() => { loadingSvg = false; });
   };
-  const malen = () => {
-    geplant = false;
+
+  const getOverlay = () => {
+    let el = document.getElementById('gsync-deko-overlay');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'gsync-deko-overlay';
+      el.style.cssText = 'position:fixed;pointer-events:none;z-index:50;display:none;line-height:0;';
+      document.body.appendChild(el);
+    }
+    return el;
+  };
+
+  const hideOverlay = () => {
+    const el = document.getElementById('gsync-deko-overlay');
+    if (el) el.style.display = 'none';
+  };
+
+  const findAnchor = () => {
     const canvas = document.querySelector('.display-canvas');
-    if (!canvas) return;
+    if (!canvas) return null;
+    const target = canvas.querySelector('.display-group') || canvas.querySelector('svg') || canvas;
+    return { canvas, target };
+  };
+
+  const bindResizeObserver = el => {
+    if (el === observedTarget) return;
+    observedTarget = el;
+    if (resizeObserver) resizeObserver.disconnect();
+    if (window.ResizeObserver && el) {
+      resizeObserver = new ResizeObserver(planen);
+      resizeObserver.observe(el);
+    }
+  };
+
+  const malen = () => {
+    rafId = 0;
+    const found = findAnchor();
+    if (!found) {
+      hideOverlay();
+      return;
+    }
+
+    const { canvas, target } = found;
+    bindResizeObserver(canvas);
+
     const page = canvas.closest('nv-app-displays-page') || document.body;
     const text = (page && page.textContent) || '';
     if (/G-SYNC:\s*(Ein|On)/i.test(text)) an = true;
     if (/G-SYNC:\s*(Aus|Off)/i.test(text)) an = false;
-    let logo = document.getElementById('gsync-deko');
-    if (!an) { logo?.remove(); return; }
-    const g = canvas.querySelector('.display-group');
-    if (!g || g.querySelector('image[href*="badge_G-Sync"]')) return;
-    const b = g.getBBox();
-    if (!b.width) return;
 
-    ensureSvgPaths();
+    if (!an || canvas.querySelector('image[href*="badge_G-Sync"]')) {
+      hideOverlay();
+      return;
+    }
+
+    const rect = target.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) {
+      hideOverlay();
+      return;
+    }
+
+    ensureSvg();
+    if (!svgMarkup) return;
+
     const dark = istDunkel(canvas);
     const textColor = dark ? '#EAEAEA' : '#141414';
+    const overlay = getOverlay();
 
-    if (svgPaths) {
-      if (!logo || logo.tagName.toLowerCase() !== 'g') {
-        logo?.remove();
-        logo = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        logo.id = 'gsync-deko';
-        const targetH = 22;
-        const scale = targetH / svgPaths.h;
-        logo.setAttribute('transform', `translate(${b.x + 12}, ${b.y + 10}) scale(${scale})`);
-        svgPaths.items.forEach((item, idx) => {
-          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-          path.setAttribute('d', item.d);
-          path.dataset.gsyncIdx = String(idx);
-          logo.appendChild(path);
-        });
-        g.appendChild(logo);
-      }
-      logo.style.color = textColor;
-      [...logo.querySelectorAll('path')].forEach((path, idx) => {
-        const meta = svgPaths.items[idx];
-        path.setAttribute('fill', meta?.fixedFill || 'currentColor');
+    let svg = overlay.querySelector('svg');
+    if (!svg) {
+      svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', `0 0 ${svgMarkup.w} ${svgMarkup.h}`);
+      svg.setAttribute('preserveAspectRatio', 'xMinYMin meet');
+      svg.style.display = 'block';
+      svg.style.width = '100%';
+      svg.style.height = '100%';
+      svgMarkup.items.forEach(item => {
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', item.d);
+        path.setAttribute('fill', item.fixedFill || textColor);
+        svg.appendChild(path);
       });
-    } else if (!logo) {
-      const img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
-      img.id = 'gsync-deko';
-      img.setAttribute('href', 'assets/img/badge_G-Sync.svg');
-      img.setAttribute('x', b.x + 12);
-      img.setAttribute('y', b.y + 10);
-      img.setAttribute('width', 70);
-      img.setAttribute('height', 32);
-      img.style.filter = dark ? 'brightness(0) invert(1)' : 'none';
-      g.appendChild(img);
+      overlay.appendChild(svg);
+    } else {
+      [...svg.querySelectorAll('path')].forEach((path, idx) => {
+        const meta = svgMarkup.items[idx];
+        path.setAttribute('fill', meta?.fixedFill || textColor);
+      });
     }
+
+    const basis = (rect.width + rect.height) * 0.5;
+    const targetH = Math.round(basis * 0.11);
+    const targetW = Math.round(targetH * (svgMarkup.w / svgMarkup.h));
+    const padX = Math.round(rect.width * 0.035);
+    const padY = Math.round(rect.height * 0.055);
+
+    overlay.style.left = `${Math.round(rect.left + padX)}px`;
+    overlay.style.top = `${Math.round(rect.top + padY)}px`;
+    overlay.style.width = `${targetW}px`;
+    overlay.style.height = `${targetH}px`;
+    overlay.style.display = 'block';
   };
+
   const planen = () => {
-    if (geplant) return;
-    geplant = true;
-    setTimeout(malen, 200);
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      rafId = requestAnimationFrame(malen);
+    });
   };
+
   new MutationObserver(planen).observe(document.documentElement,
     { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
   window.matchMedia?.('(prefers-color-scheme: light)').addEventListener?.('change', planen);
+  window.addEventListener('resize', planen);
+  window.addEventListener('scroll', planen, true);
   planen();
 })();
 '@
@@ -224,10 +297,8 @@ function Ensure-Backup([System.IO.FileInfo]$File) {
 
 function Remove-MarkedBlock([string]$Text, [string]$Marker) {
     $esc = [regex]::Escape($Marker)
-    # Removes marker + following block until next marker or end of file
     $pattern = "(?ms)\r?\n?$esc\r?\n.*?(?=(?:\r?\n/\* NVTR-|\z))"
     $out = [regex]::Replace($Text, $pattern, '')
-    # Legacy /* NVTR-UI */ block until end of file if present
     $out = [regex]::Replace($out, '(?s)\r?\n?/\* NVTR-UI \*/.*$', '')
     return $out
 }
@@ -255,7 +326,7 @@ function Write-Utf8NoBom([string]$Path, [string]$Content) {
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="NvAppTweaker" Width="560" Height="490"
+        Title="NvAppTweaker" Width="560" Height="530"
         WindowStartupLocation="CenterScreen" Background="#141414" Foreground="#EAEAEA"
         ResizeMode="CanResizeWithGrip">
     <Window.Resources>
@@ -293,6 +364,7 @@ function Write-Utf8NoBom([string]$Path, [string]$Content) {
                 <CheckBox x:Name="ChkPromo" Content="Hide Promotions (Banner &amp; Marquee, keeps Redeem Tab)"/>
                 <CheckBox x:Name="ChkSignIn" Content="Hide Sign In (Account / User area at top right)"/>
                 <CheckBox x:Name="ChkRedeem" Content="Hide Redeem Tab (Redeem entry in sidebar)"/>
+                <CheckBox x:Name="ChkRedeemLite" Content="Hide Redeem Lite (Keep tab &amp; coupon input, hide promo cards)"/>
                 <CheckBox x:Name="ChkRound" Content="Fix: GPU Power Wattage Decimals (System → Performance)"/>
                 <CheckBox x:Name="ChkGsync" Content="Fix: Show G-SYNC Watermark (System → Display)&#10;Appears whenever G-SYNC is on, also with HDMI"/>
             </StackPanel>
@@ -317,18 +389,19 @@ function Write-Utf8NoBom([string]$Path, [string]$Content) {
 $reader = New-Object System.Xml.XmlNodeReader $xaml
 $window = [Windows.Markup.XamlReader]::Load($reader)
 
-$txtFileInfo = $window.FindName("TxtFileInfo")
-$chkPromo    = $window.FindName("ChkPromo")
-$chkSignIn   = $window.FindName("ChkSignIn")
-$chkRedeem   = $window.FindName("ChkRedeem")
-$chkRound    = $window.FindName("ChkRound")
-$chkGsync    = $window.FindName("ChkGsync")
-$btnApply    = $window.FindName("BtnApply")
-$btnCleanUi  = $window.FindName("BtnCleanUi")
-$btnRestore  = $window.FindName("BtnRestore")
-$btnRefresh  = $window.FindName("BtnRefresh")
-$txtLog      = $window.FindName("TxtLog")
-$txtWarn     = $window.FindName("TxtWarn")
+$txtFileInfo   = $window.FindName("TxtFileInfo")
+$chkPromo      = $window.FindName("ChkPromo")
+$chkSignIn     = $window.FindName("ChkSignIn")
+$chkRedeem     = $window.FindName("ChkRedeem")
+$chkRedeemLite = $window.FindName("ChkRedeemLite")
+$chkRound      = $window.FindName("ChkRound")
+$chkGsync      = $window.FindName("ChkGsync")
+$btnApply      = $window.FindName("BtnApply")
+$btnCleanUi    = $window.FindName("BtnCleanUi")
+$btnRestore    = $window.FindName("BtnRestore")
+$btnRefresh    = $window.FindName("BtnRefresh")
+$txtLog        = $window.FindName("TxtLog")
+$txtWarn       = $window.FindName("TxtWarn")
 
 function Append-Log([string]$Msg) {
     $ts = (Get-Date).ToString("HH:mm:ss")
@@ -341,9 +414,10 @@ function Refresh-Status {
         $css = Get-LatestCssFile
         $cssText = [System.IO.File]::ReadAllText($css.FullName, [System.Text.Encoding]::UTF8)
 
-        $chkPromo.IsChecked  = $cssText.Contains($PromoMarker)
-        $chkSignIn.IsChecked = $cssText.Contains($SignInMarker)
-        $chkRedeem.IsChecked = $cssText.Contains($RedeemMarker)
+        $chkPromo.IsChecked      = $cssText.Contains($PromoMarker)
+        $chkSignIn.IsChecked     = $cssText.Contains($SignInMarker)
+        $chkRedeem.IsChecked     = $cssText.Contains($RedeemMarker)
+        $chkRedeemLite.IsChecked = $cssText.Contains($RedeemLiteMarker)
 
         $js = Get-LatestMainJsFile
         if ($js) {
@@ -364,7 +438,7 @@ function Refresh-Status {
         }
 
         $legacyCount = ([regex]::Matches($cssText, '/\* NVTR-UI \*/')).Count
-        Append-Log "Status read: PROMO=$($chkPromo.IsChecked), SIGNIN=$($chkSignIn.IsChecked), REDEEM=$($chkRedeem.IsChecked), ROUND=$($chkRound.IsChecked), GSYNC=$($chkGsync.IsChecked), LEGACY_NVTR_UI=$legacyCount"
+        Append-Log "Status read: PROMO=$($chkPromo.IsChecked), SIGNIN=$($chkSignIn.IsChecked), REDEEM=$($chkRedeem.IsChecked), REDEEM_LITE=$($chkRedeemLite.IsChecked), ROUND=$($chkRound.IsChecked), GSYNC=$($chkGsync.IsChecked), LEGACY_NVTR_UI=$legacyCount"
     } catch {
         Append-Log "ERROR: $($_.Exception.Message)"
     }
@@ -378,15 +452,17 @@ $btnApply.Add_Click({
         $bakCss = Ensure-Backup $css
         $cssText = [System.IO.File]::ReadAllText($css.FullName, [System.Text.Encoding]::UTF8)
 
-        $wantPromo  = [bool]$chkPromo.IsChecked
-        $wantSignIn = [bool]$chkSignIn.IsChecked
-        $wantRedeem = [bool]$chkRedeem.IsChecked
-        $wantRound  = [bool]$chkRound.IsChecked
-        $wantGsync  = [bool]$chkGsync.IsChecked
+        $wantPromo      = [bool]$chkPromo.IsChecked
+        $wantSignIn     = [bool]$chkSignIn.IsChecked
+        $wantRedeem     = [bool]$chkRedeem.IsChecked
+        $wantRedeemLite = [bool]$chkRedeemLite.IsChecked
+        $wantRound      = [bool]$chkRound.IsChecked
+        $wantGsync      = [bool]$chkGsync.IsChecked
 
-        $cssText = Set-MarkedBlock -Text $cssText -Marker $PromoMarker  -Body $PromoRules  -Enabled $wantPromo
-        $cssText = Set-MarkedBlock -Text $cssText -Marker $SignInMarker -Body $SignInRules -Enabled $wantSignIn
-        $cssText = Set-MarkedBlock -Text $cssText -Marker $RedeemMarker -Body $RedeemRules -Enabled $wantRedeem
+        $cssText = Set-MarkedBlock -Text $cssText -Marker $PromoMarker      -Body $PromoRules      -Enabled $wantPromo
+        $cssText = Set-MarkedBlock -Text $cssText -Marker $SignInMarker     -Body $SignInRules     -Enabled $wantSignIn
+        $cssText = Set-MarkedBlock -Text $cssText -Marker $RedeemMarker     -Body $RedeemRules     -Enabled $wantRedeem
+        $cssText = Set-MarkedBlock -Text $cssText -Marker $RedeemLiteMarker -Body $RedeemLiteRules -Enabled $wantRedeemLite
 
         Write-Utf8NoBom -Path $css.FullName -Content $cssText
         Append-Log "CSS updated ($($css.Name)) | Backup: $bakCss"
@@ -416,6 +492,7 @@ $btnCleanUi.Add_Click({
         $cssText = Remove-MarkedBlock -Text $cssText -Marker $PromoMarker
         $cssText = Remove-MarkedBlock -Text $cssText -Marker $SignInMarker
         $cssText = Remove-MarkedBlock -Text $cssText -Marker $RedeemMarker
+        $cssText = Remove-MarkedBlock -Text $cssText -Marker $RedeemLiteMarker
         Write-Utf8NoBom -Path $css.FullName -Content $cssText
         $js = Get-LatestMainJsFile
         if ($js) {
