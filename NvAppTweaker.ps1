@@ -20,7 +20,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
 # --- Constants & Markers ---
 $AppWwwDir   = "C:\Program Files\NVIDIA Corporation\NVIDIA App\www"
-$BackupRoot  = Join-Path $env:LOCALAPPDATA "NvidiaAppAdBlocker\backups"
+$BackupRoot  = Join-Path $env:LOCALAPPDATA "NvAppTweaker\backups"
 New-Item -ItemType Directory -Path $BackupRoot -Force | Out-Null
 
 $PromoMarker  = "/* NVTR-UI-PROMO */"
