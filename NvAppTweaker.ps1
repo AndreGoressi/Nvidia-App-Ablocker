@@ -69,41 +69,107 @@ $RoundScript = @'
 })();
 '@
 
-# Cosmetic only: not an NVIDIA certification, G-SYNC itself is unchanged
+# Cosmetic only: not an NVIDIA certification, G-SYNC itself is unchanged.
+# Loads badge_G-Sync.svg inline so the NVIDIA green mark stays intact and text adapts to light/dark.
 $GsyncScript = @'
 ;(() => {
-  let an = false, geplant = false;
+  let an = false, geplant = false, svgPaths = null, loadingSvg = false;
+  const parseRgb = str => {
+    const m = str && str.match(/rgba?\(([^)]+)\)/i);
+    if (!m) return null;
+    const p = m[1].split(',').map(v => parseFloat(v.trim()));
+    if (p.length < 3 || p.some(Number.isNaN)) return null;
+    const a = p.length >= 4 && !Number.isNaN(p[3]) ? p[3] : 1;
+    return { r: p[0], g: p[1], b: p[2], a };
+  };
   const istDunkel = el => {
-    for (; el; el = el.parentElement) {
-      const c = getComputedStyle(el).backgroundColor.match(/[\d.]+/g);
-      if (c && (c.length < 4 || Number(c[3]) > 0.5)) return (Number(c[0]) + Number(c[1]) + Number(c[2])) / 3 < 128;
+    for (let cur = el; cur; cur = cur.parentElement) {
+      const c = parseRgb(getComputedStyle(cur).backgroundColor);
+      if (c && c.a > 0.2) {
+        const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        return lum < 128;
+      }
     }
-    return true;
+    const themeAttr = (document.documentElement.getAttribute('data-theme') || document.body?.getAttribute('data-theme') || '').toLowerCase();
+    if (themeAttr.includes('light')) return false;
+    if (themeAttr.includes('dark')) return true;
+    return !(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+  };
+  const ensureSvgPaths = () => {
+    if (svgPaths || loadingSvg) return;
+    loadingSvg = true;
+    fetch('assets/img/badge_G-Sync.svg')
+      .then(r => r.ok ? r.text() : Promise.reject())
+      .then(txt => {
+        const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
+        const svg = doc.querySelector('svg');
+        const paths = [...doc.querySelectorAll('path')];
+        if (!svg || !paths.length) return;
+        const vb = (svg.getAttribute('viewBox') || '0 0 50 19').split(/[\s,]+/).map(Number);
+        svgPaths = {
+          w: vb[2] || 50,
+          h: vb[3] || 19,
+          items: paths.map((p, i) => ({
+            d: p.getAttribute('d') || '',
+            fixedFill: i === 0 ? (p.getAttribute('fill') || '#76B900') : null
+          }))
+        };
+        planen();
+      })
+      .catch(() => {})
+      .finally(() => { loadingSvg = false; });
   };
   const malen = () => {
     geplant = false;
     const canvas = document.querySelector('.display-canvas');
     if (!canvas) return;
-    const text = (canvas.closest('nv-app-displays-page') || document.body).textContent;
-    if (/G-SYNC:\s*(Ein|On)/.test(text)) an = true;
-    if (/G-SYNC:\s*(Aus|Off)/.test(text)) an = false;
+    const page = canvas.closest('nv-app-displays-page') || document.body;
+    const text = (page && page.textContent) || '';
+    if (/G-SYNC:\s*(Ein|On)/i.test(text)) an = true;
+    if (/G-SYNC:\s*(Aus|Off)/i.test(text)) an = false;
     let logo = document.getElementById('gsync-deko');
     if (!an) { logo?.remove(); return; }
     const g = canvas.querySelector('.display-group');
-    if (!logo) {
-      if (!g || g.querySelector('image[href*="badge_G-Sync"]')) return;
-      const b = g.getBBox();
-      if (!b.width) return;
-      logo = document.createElementNS('http://www.w3.org/2000/svg', 'image');
-      logo.id = 'gsync-deko';
-      logo.setAttribute('href', 'assets/img/badge_G-Sync.svg');
-      logo.setAttribute('x', b.x + 12);
-      logo.setAttribute('y', b.y + 10);
-      logo.setAttribute('width', 70);
-      logo.setAttribute('height', 32);
-      g.appendChild(logo);
+    if (!g || g.querySelector('image[href*="badge_G-Sync"]')) return;
+    const b = g.getBBox();
+    if (!b.width) return;
+
+    ensureSvgPaths();
+    const dark = istDunkel(canvas);
+    const textColor = dark ? '#EAEAEA' : '#141414';
+
+    if (svgPaths) {
+      if (!logo || logo.tagName.toLowerCase() !== 'g') {
+        logo?.remove();
+        logo = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        logo.id = 'gsync-deko';
+        const targetH = 22;
+        const scale = targetH / svgPaths.h;
+        logo.setAttribute('transform', `translate(${b.x + 12}, ${b.y + 10}) scale(${scale})`);
+        svgPaths.items.forEach((item, idx) => {
+          const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          path.setAttribute('d', item.d);
+          path.dataset.gsyncIdx = String(idx);
+          logo.appendChild(path);
+        });
+        g.appendChild(logo);
+      }
+      logo.style.color = textColor;
+      [...logo.querySelectorAll('path')].forEach((path, idx) => {
+        const meta = svgPaths.items[idx];
+        path.setAttribute('fill', meta?.fixedFill || 'currentColor');
+      });
+    } else if (!logo) {
+      const img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+      img.id = 'gsync-deko';
+      img.setAttribute('href', 'assets/img/badge_G-Sync.svg');
+      img.setAttribute('x', b.x + 12);
+      img.setAttribute('y', b.y + 10);
+      img.setAttribute('width', 70);
+      img.setAttribute('height', 32);
+      img.style.filter = dark ? 'brightness(0) invert(1)' : 'none';
+      g.appendChild(img);
     }
-    logo.style.filter = istDunkel(canvas) ? 'invert(1) hue-rotate(180deg) brightness(1.5)' : 'none';
   };
   const planen = () => {
     if (geplant) return;
@@ -111,7 +177,8 @@ $GsyncScript = @'
     setTimeout(malen, 200);
   };
   new MutationObserver(planen).observe(document.documentElement,
-    { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+    { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-theme', 'style'] });
+  window.matchMedia?.('(prefers-color-scheme: light)').addEventListener?.('change', planen);
   planen();
 })();
 '@
